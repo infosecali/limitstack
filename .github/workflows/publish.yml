@@ -3,10 +3,6 @@ name: Publish LimitStack
 on:
   release:
     types: [published]
-  # Only the initial workflow commit on main can bootstrap the PyPI project.
-  push:
-    branches: [main]
-    paths: [.github/workflows/publish.yml]
 
 permissions:
   contents: read
@@ -17,7 +13,6 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name == 'release' || github.event.before == 'a0e3a663831a632529274f9e63939e6080355ded'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -39,7 +34,7 @@ jobs:
           uv run --isolated --locked --python 3.10 python -m pytest -q
       - name: Build and verify distributions
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name || 'v0.2.0' }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           uv build --python 3.15
           uvx --python 3.13 twine==7.0.0 check --strict dist/*
