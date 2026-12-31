@@ -14,7 +14,7 @@ A limiter holds live state. Create one per budget and keep it until every operat
 
 | Argument | Type | Meaning |
 | --- | --- | --- |
-| `max_calls` | positive integer or `None` | Allowed starts during a rolling period. Omitting it removes the time quota. |
+| `max_calls` | positive integer or `None` | Units allowed during a rolling period. A start uses one unit unless `admit` is given a cost. Omitting it removes the time quota. |
 | `period` | positive finite number | Duration of the rolling window. Has no effect for concurrency-only limits. |
 | `concurrency` | positive integer or `None` | Maximum simultaneous reservations. Omitting it removes the slot cap. |
 
@@ -50,7 +50,23 @@ async def fetch(client, url, app, group, operation):
         return response.content
 ```
 
-Accepts any number of positional limiter instances. Repeated references inside one acquisition count once. All scopes are checked, then charged together in a single event-loop turn. No partial reservation is held while a different scope is blocked. A waiting task can be cancelled without spending a rate permit. After admission, every exit returns concurrency slots. The recorded start remains until its window expires, including on exceptions, timeouts, and cancellations.
+Accepts any number of positional limiter instances or `(limiter, cost)` pairs. Repeated references inside one acquisition count once, at the highest cost given. All scopes are checked, then charged together in a single event-loop turn. No partial reservation is held while a different scope is blocked. A waiting task can be cancelled without spending a rate permit. After admission, every exit returns concurrency slots. The recorded start remains until its window expires, including on exceptions, timeouts, and cancellations.
+
+### Requests with different costs
+
+Some services charge a request more than one unit. Set `max_calls` to the number of units in the period and pass the cost with the limiter.
+
+```python
+requests = Limiter(100, 1)  # 100 requests per second
+units = Limiter(500, 1)  # 500 units per second
+
+
+async def send_batch(client, url, items):
+    async with admit(requests, (units, 2 * len(items))):
+        return await client.post(url, json=items)
+```
+
+The whole cost is reserved in one step, so waiting batches do not hold parts of the budget. A cost applies only to that limiter's `max_calls`. An attempt always takes one concurrency slot. Costs must be positive integers no higher than `max_calls`, and a cost above 1 needs a limiter with `max_calls`. Anything else raises `ValueError`. The limiters of a lane, `amap`, `stream` and `gather` charge one unit per attempt. Use `admit` inside the callback for other costs.
 
 Do not nest admissions of the same budget. With one slot, an outer context would wait for its own release. Always combine related budgets in one `admit(...)` call. For a deadline that includes quota waits, wrap the entire context in `asyncio.timeout` on Python 3.11+, or wrap a coroutine containing it with `asyncio.wait_for`.
 

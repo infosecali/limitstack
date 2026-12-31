@@ -15,7 +15,8 @@ __all__ = ["Limiter", "admit"]
 class Limiter:
     """Cap starts per rolling period, simultaneous attempts, or both.
 
-    Reuse one instance for every caller spending the same budget. A period
+    Reuse one instance for every caller spending the same budget. A start uses
+    one unit of max_calls unless admit() is given a higher cost. A period
     is in seconds. A full initial window is available immediately. For smooth
     starts use max_calls=1 and period=1/rate. Construct and use in one loop.
     """
@@ -30,6 +31,8 @@ class Limiter:
         "_period",
         "_released",
         "_starts",
+        "_used",
+        "_waiting",
     )
 
     def __init__(
@@ -47,7 +50,9 @@ class Limiter:
         self._concurrency = concurrency
         self._active = 0
         self._deadline = 0.0
-        self._starts: deque[float] = deque()
+        self._starts: deque[tuple[float, int]] = deque()
+        self._used = 0
+        self._waiting = 0
         self._loop: asyncio.AbstractEventLoop | None = None
         self._gate = asyncio.Lock()
         self._released = asyncio.Event()
@@ -70,48 +75,77 @@ class Limiter:
         self._bind(asyncio.get_running_loop())
         self._deadline = max(self._deadline, monotonic() + seconds)
 
-    def _delay(self, now: float) -> float:
+    def _check_cost(self, cost: int) -> None:
+        if type(cost) is not int or cost < 1:
+            raise ValueError("cost must be a positive integer")
+        if cost > 1 and self._max_calls is None:
+            raise ValueError("a cost needs a limiter with max_calls")
+        if self._max_calls is not None and cost > self._max_calls:
+            raise ValueError("cost is above max_calls and could never be admitted")
+
+    def _delay(self, now: float, cost: int) -> float:
         if self._concurrency is not None and self._active >= self._concurrency:
             return float("inf")
         until = self._deadline
         if self._max_calls is not None:
-            while self._starts and self._starts[0] + self._period <= now:
-                self._starts.popleft()
-            if len(self._starts) >= self._max_calls:
-                until = max(until, self._starts[0] + self._period)
+            while self._starts and self._starts[0][0] + self._period <= now:
+                self._used -= self._starts.popleft()[1]
+            excess = self._used + cost - self._max_calls
+            for start, spent in self._starts:
+                if excess <= 0:
+                    break
+                excess -= spent
+                until = max(until, start + self._period)
         return until - now
 
-    async def _wait(self) -> None:
+    async def _wait(self, cost: int) -> None:
         # One timer or capacity waiter per blocked scope. No quota held here.
-        async with self._gate:
-            while (delay := self._delay(monotonic())) > 0:
-                if delay == float("inf"):
-                    self._released.clear()
-                    await self._released.wait()
-                else:
-                    await asyncio.sleep(delay)
+        self._waiting += 1
+        try:
+            async with self._gate:
+                while (delay := self._delay(monotonic(), cost)) > 0:
+                    if delay == float("inf"):
+                        self._released.clear()
+                        await self._released.wait()
+                    else:
+                        await asyncio.sleep(delay)
+        finally:
+            self._waiting -= 1
 
 
 @asynccontextmanager
-async def admit(*limits: Limiter) -> AsyncIterator[None]:
-    """Admit one attempt against every scope together, or wait without charging."""
+async def admit(*limits: Limiter | tuple[Limiter, int]) -> AsyncIterator[None]:
+    """Admit one attempt against every scope together, or wait without charging.
+
+    A (limiter, cost) pair charges that many units of the limiter's max_calls.
+    The whole cost is reserved at once. An attempt always uses one concurrency slot.
+    """
     loop = asyncio.get_running_loop()
     # Deduplicate shared references by identity. Check narrowest scope first.
-    scopes = tuple(dict.fromkeys(reversed(limits)))
+    scopes: dict[Limiter, int] = {}
+    for item in reversed(limits):
+        scope, cost = item if isinstance(item, tuple) else (item, 1)
+        scope._check_cost(cost)
+        scopes[scope] = max(cost, scopes.get(scope, 1))
     for scope in scopes:
         scope._bind(loop)
+    queued: set[Limiter] = set()
     while True:
         now = monotonic()
-        for scope in scopes:
-            if scope._delay(now) > 0:
-                await scope._wait()
+        for scope, cost in scopes.items():
+            # Queue behind earlier waiters, or low costs could keep overtaking a high one.
+            # Only once per scope, so that waiters alone cannot send a caller back and forth.
+            if (scope._waiting and scope not in queued) or scope._delay(now, cost) > 0:
+                queued.add(scope)
+                await scope._wait(cost)
                 break
         else:
             # No await between the final checks and every reservation.
-            for scope in scopes:
+            for scope, cost in scopes.items():
                 scope._active += 1
                 if scope._max_calls is not None:
-                    scope._starts.append(now)
+                    scope._starts.append((now, cost))
+                    scope._used += cost
             break
     try:
         yield

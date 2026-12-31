@@ -64,7 +64,7 @@ Both examples start a loopback server that returns HTTP 429 on the first request
 4. Raise the narrow exception configured for retries. Both examples use `Throttled` with a bounded number of retries for GET requests. A malformed or absent delay falls back to the configured backoff.
 5. The next attempt must have capacity in every applicable scope. Sleeping during backoff holds a worker but releases the active HTTP slots. If every worker is waiting on one operation, use separate bounded pools for independent operations while sharing the global limit.
 
-Choose one retry owner. Retries performed entirely inside a transport are invisible to an outer callback limiter. Disable implicit redirects or retries when you need an exact attempt count. A request containing several logical operations also consumes one start. The library does not estimate per-operation billing or enforce remote quotas across processes.
+Choose one retry owner. Retries performed entirely inside a transport are invisible to an outer callback limiter. Disable implicit redirects or retries when you need an exact attempt count. A request containing several logical operations also consumes one start, unless you pass a cost to `admit`. The library does not estimate per-operation billing or enforce remote quotas across processes.
 
 ## Slow consumers and cancellation
 

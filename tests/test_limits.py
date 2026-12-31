@@ -254,3 +254,106 @@ async def test_non_item_control_flow_is_not_a_result() -> None:
 
     with pytest.raises(Shutdown):
         await amap(work, [1], return_exceptions=True)
+
+
+async def test_cost_charges_the_rolling_window() -> None:
+    budget = Limiter(10, 0.05)
+    starts: list[tuple[float, int]] = []
+
+    async def spend(cost: int) -> None:
+        async with admit((budget, cost)):
+            starts.append((monotonic(), cost))
+
+    await asyncio.gather(*(spend(cost) for cost in (4, 4, 4, 1, 7, 10)))
+    assert len(starts) == 6
+    for begin, _ in starts:
+        assert sum(cost for t, cost in starts if begin <= t < begin + 0.048) <= 10
+
+
+async def test_cost_is_separate_for_each_scope() -> None:
+    calls, budget = Limiter(2, 30), Limiter(100, 30, concurrency=1)
+    async with admit(calls, (budget, 60)):
+        assert calls.in_flight == budget.in_flight == 1
+    async with admit((calls, 1), (budget, 40)):
+        pass
+    for scope in (calls, budget):
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(_enter(scope), 0.02)
+
+
+async def _enter(*limits: Limiter | tuple[Limiter, int]) -> None:
+    async with admit(*limits):
+        pass
+
+
+async def test_repeated_scope_is_charged_once_at_its_highest_cost() -> None:
+    budget = Limiter(5, 30)
+    async with admit(budget, (budget, 3), (budget, 2)):
+        assert budget.in_flight == 1
+    await asyncio.wait_for(_enter((budget, 2)), 0.5)
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(_enter(budget), 0.02)
+
+
+async def test_low_costs_do_not_overtake_a_waiting_high_cost() -> None:
+    budget = Limiter(4, 0.04)
+    order: list[int] = []
+
+    async def low() -> None:
+        while 4 not in order:
+            async with admit(budget):
+                order.append(1)
+
+    async def high() -> None:
+        async with admit((budget, 4)):
+            order.append(4)
+
+    async with admit((budget, 3)):
+        pass
+    await asyncio.wait_for(asyncio.gather(low(), low(), low(), high()), 5)
+    assert order.index(4) == 4
+
+
+async def test_callers_between_two_busy_scopes_all_finish() -> None:
+    first, second = Limiter(50, 0.01, concurrency=2), Limiter(40, 0.01, concurrency=2)
+    done = 0
+
+    async def work(i: int) -> None:
+        nonlocal done
+        scopes = ((first, 1 + i % 3), (second, 1 + i % 5))
+        async with admit(*(scopes if i % 2 else reversed(scopes))):
+            await asyncio.sleep(0)
+            done += 1
+
+    await asyncio.wait_for(asyncio.gather(*(work(i) for i in range(300))), 20)
+    assert done == 300
+    assert first.in_flight == second.in_flight == first._waiting == second._waiting == 0
+
+
+async def test_cancelled_high_cost_waiter_charges_nothing() -> None:
+    budget = Limiter(4, 30)
+    async with admit((budget, 2)):
+        pass
+    waiting = asyncio.create_task(_enter((budget, 3)))
+    await asyncio.sleep(0.01)
+    waiting.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiting
+    assert budget._waiting == budget._active == 0
+    assert budget._used == 2
+    await asyncio.wait_for(_enter((budget, 2)), 0.5)
+
+
+@pytest.mark.parametrize("cost", [0, -1, 6, 1.5, True])
+async def test_invalid_cost_is_rejected_without_charging(cost: int) -> None:
+    budget = Limiter(5, 30)
+    with pytest.raises(ValueError, match="cost"):
+        await _enter((budget, cost))
+    await asyncio.wait_for(_enter((budget, 5)), 0.5)
+
+
+async def test_cost_needs_a_rolling_quota() -> None:
+    slots = Limiter(concurrency=2)
+    with pytest.raises(ValueError, match="max_calls"):
+        await _enter((slots, 2))
+    await asyncio.wait_for(_enter((slots, 1)), 0.5)

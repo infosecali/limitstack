@@ -1,5 +1,10 @@
 # Change history
 
+## 0.2.0
+
+- Accept `(limiter, cost)` pairs in `admit`, for services that charge some requests more than others. The whole cost is reserved in one step, separately for each limiter.
+- Queue new callers behind a caller that already waits on the same limiter, so that low costs cannot keep overtaking a high one there. A caller that needs several limiters, each kept full by other callers, can still wait for a long time.
+
 ## 0.1.0
 
 Initial independent release of `limitstack` derived from [Tasklane 0.1.0](https://github.com/jpwm2/tasklane/commit/3256ac0490e10f6fecceaf04f70c00247f2018ed). The original MIT license remains in [LICENSE](LICENSE).

@@ -82,7 +82,7 @@ From a clean checkout, build and import the wheel in a disposable environment. U
 ```bash
 uv build
 uv venv .wheel-check --python 3.15
-uv pip install --python .wheel-check/bin/python --no-deps dist/limitstack-0.1.0-py3-none-any.whl
+uv pip install --python .wheel-check/bin/python --no-deps dist/limitstack-0.2.0-py3-none-any.whl
 .wheel-check/bin/python -c "import limitstack as a; print(a.__version__, a.__file__)"
 ```
 

@@ -77,6 +77,7 @@ Use `admit` **or** bind quotas to the lane for a particular attempt. Nesting bot
 | `Limiter(10, 1)` | Up to ten admissions in a rolling second. An initial burst of ten is possible. |
 | `Limiter(1, 0.1)` | Share minimum spacing of 100 ms across calls. |
 | `Limiter(concurrency=8)` | At most eight attempts at once across every user of this object. |
+| `admit((scope, 5))` | One attempt that uses five units of `max_calls`. |
 | `scope.pause(seconds)` | Defer new starts for that scope, keeping the longest requested deadline. |
 | `retries=2` | At most three total attempts per item. Set `retry_on` narrowly. |
 
