@@ -4,19 +4,37 @@ Control request rates, concurrency, and backpressure in Python with one asyncio 
 
 Python 3.10+ · asyncio · typed · no required runtime dependencies · MIT
 
-## Start here
+## Install
 
-From the project root, use [uv](https://docs.astral.sh/uv/) to install the development environment and run both local HTTP examples.
+Install the core library with `python -m pip install limitstack` or `uv add limitstack`.
+The core uses only the standard library. To include an HTTP client, install
+`limitstack[httpx]` or `limitstack[aiohttp]`.
 
-```bash
-uv sync --locked --python 3.15
-uv run --locked python -m examples.httpx_example
-uv run --locked python -m examples.aiohttp_example
+## Limit one request
+
+Use `admit` to check several limits together before an operation starts.
+Here, a request with a cost of five consumes five units of the shared budget
+and one concurrency slot. Waiting for a slot spends no units.
+
+```python
+import asyncio
+
+from limitstack import Limiter, admit
+
+
+async def main() -> None:
+    budget = Limiter(max_calls=20, period=1)
+    operation = Limiter(concurrency=2)
+
+    async def request(cost: int) -> None:
+        async with admit((budget, cost), operation):
+            await asyncio.sleep(0.01)  # replace with one HTTP attempt
+
+    await asyncio.gather(request(5), request(1), request(5))
+
+
+asyncio.run(main())
 ```
-
-Both examples start an HTTP server on a random loopback port. Each makes seven attempts to fetch six items. One request receives a 429 with a one-second cooldown. Both examples run locally without credentials or a separate server.
-
-From a neighboring Python project, use `uv add ../limitstack` to install this checkout. The import name is `limitstack`. The core uses only the standard library. HTTPX and aiohttp are optional.
 
 ## One shared global limit and one limit per operation
 
@@ -81,15 +99,27 @@ Use `admit` **or** bind quotas to the lane for a particular attempt. Nesting bot
 | `scope.pause(seconds)` | Defer new starts for that scope, keeping the longest requested deadline. |
 | `retries=2` | At most three total attempts per item. Set `retry_on` narrowly. |
 
+## Run the local HTTP examples
+
+From the project root, use [uv](https://docs.astral.sh/uv/) to install the development environment and run both local HTTP examples.
+
+```bash
+uv sync --locked --python 3.15
+uv run --locked python -m examples.httpx_example
+uv run --locked python -m examples.aiohttp_example
+```
+
+Both examples start an HTTP server on a random loopback port. Each makes seven attempts to fetch six items. One request receives a 429 with a one-second cooldown. Both examples run locally without credentials or a separate server.
+
 ## Documentation
 
-- [API and execution semantics](docs/API.md) covers signatures, timeouts, retry policies, progress, cleanup and memory.
-- [HTTP integration](docs/HTTP.md) covers shared quotas, pagination, HTTP 429 responses, and slow consumers.
-- [Code review and design](docs/DESIGN.md) traces the original implementation, reproduced failure modes, changes, and tradeoffs.
-- [Verification and development](docs/TESTING.md) covers local tests, coverage, wheel checks, and troubleshooting.
-- [HTTPX example](examples/httpx_example.py) assigns the operation limit through a lane.
-- [aiohttp example](examples/aiohttp_example.py) selects a limit dynamically for each request.
+- [API and execution semantics](https://github.com/infosecali/limitstack/blob/main/docs/API.md) covers signatures, timeouts, retry policies, progress, cleanup and memory.
+- [HTTP integration](https://github.com/infosecali/limitstack/blob/main/docs/HTTP.md) covers shared quotas, pagination, HTTP 429 responses, and slow consumers.
+- [Code review and design](https://github.com/infosecali/limitstack/blob/main/docs/DESIGN.md) traces the original implementation, reproduced failure modes, changes, and tradeoffs.
+- [Verification and development](https://github.com/infosecali/limitstack/blob/main/docs/TESTING.md) covers local tests, coverage, wheel checks, and troubleshooting.
+- [HTTPX example](https://github.com/infosecali/limitstack/blob/main/examples/httpx_example.py) assigns the operation limit through a lane.
+- [aiohttp example](https://github.com/infosecali/limitstack/blob/main/examples/aiohttp_example.py) selects a limit dynamically for each request.
 
 ## Origin and license
 
-Derived from [Tasklane v0.1.0](https://github.com/jpwm2/tasklane/tree/3256ac0490e10f6fecceaf04f70c00247f2018ed). The upstream copyright notice and [MIT license](LICENSE) are retained. This fork uses an independent package name and version sequence. See [the change history](CHANGELOG.md).
+Derived from [Tasklane v0.1.0](https://github.com/jpwm2/tasklane/tree/3256ac0490e10f6fecceaf04f70c00247f2018ed). The upstream copyright notice and [MIT license](https://github.com/infosecali/limitstack/blob/main/LICENSE) are retained. This fork uses an independent package name and version sequence. See [the change history](https://github.com/infosecali/limitstack/blob/main/CHANGELOG.md).

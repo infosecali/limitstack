@@ -34,19 +34,19 @@ do
 done
 ```
 
-## Verification record for 0.1.0
+## Verification record for 0.2.0
 
-The initial local verification used Linux x86-64. The integration tests use a loopback server bound to an ephemeral port. The examples require no accounts, API keys, or external servers.
+Local verification used Linux x86-64. The integration tests use a loopback server bound to an ephemeral port. The examples require no accounts, API keys, or external servers.
 
 | CPython | Event loop | Tests passed |
 | --- | --- | ---: |
-| 3.10.22 | asyncio | 90 |
-| 3.11.18 | asyncio | 90 |
-| 3.12.16 | asyncio | 90 |
-| 3.13.5 | asyncio | 90 |
-| 3.14.11 | asyncio | 90 |
-| 3.15.3 | asyncio | 90 |
-| 3.15.3 | zuvloop 0.0.22 | 90 |
+| 3.10.22 | asyncio | 102 |
+| 3.11.18 | asyncio | 102 |
+| 3.12.16 | asyncio | 102 |
+| 3.13.5 | asyncio | 102 |
+| 3.14.11 | asyncio | 102 |
+| 3.15.3 | asyncio | 102 |
+| 3.15.3 | zuvloop 0.0.22 | 102 |
 
 Coverage with branch tracking on Python 3.15.3 reported 99% across the runtime package and 100% for the shared limiter module. Python 3.10 may omit a child cancellation message when propagating it through a task. The test checks the actual cancellation state on all versions and checks message preservation on Python 3.11 and later.
 
@@ -87,6 +87,16 @@ uv pip install --python .wheel-check/bin/python --no-deps dist/limitstack-0.2.0-
 ```
 
 The wheel includes the typed runtime and license. The examples and tests live in the source checkout. Install the optional extras only if a consuming application wants the corresponding HTTP client.
+
+## Publishing releases
+
+Set `__version__` in `src/limitstack/__init__.py`, update the change history and
+run the checks above. Publish a GitHub release with a matching tag, such as
+`v0.2.0` for version `0.2.0`. The release workflow checks the tag against the
+built wheel, runs the tests and passes the wheel and source archive to a
+separate publishing job. The `pypi` environment uses PyPI Trusted Publishing.
+Keep the workflow filename `publish.yml` and environment name aligned with
+the PyPI project settings. No long-lived PyPI token is needed.
 
 ## Troubleshooting
 

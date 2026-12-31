@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "limitstack"
 dynamic = ["version"]
-description = "Bounded asyncio workers with shared global, group, and operation limits."
+description = "Asyncio rate limiting, concurrency control, and backpressure with shared quotas and weighted requests."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -15,7 +15,7 @@ keywords = [
     "asyncio",
     "async",
     "concurrency",
-    "parallel",
+    "backpressure",
     "semaphore",
     "gather",
     "rate-limit",
@@ -45,6 +45,10 @@ httpx = ["httpx>=0.27,<1"]
 aiohttp = ["aiohttp>=3.10,<4"]
 
 [project.urls]
+Source = "https://github.com/infosecali/limitstack"
+Documentation = "https://github.com/infosecali/limitstack/tree/main/docs"
+Issues = "https://github.com/infosecali/limitstack/issues"
+Changelog = "https://github.com/infosecali/limitstack/blob/main/CHANGELOG.md"
 Upstream = "https://github.com/jpwm2/tasklane"
 
 [dependency-groups]
